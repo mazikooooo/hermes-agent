@@ -2231,6 +2231,24 @@ def provider_model_ids(provider: Optional[str], *, force_refresh: bool = False) 
             pass
         if normalized == "copilot-acp":
             return list(_PROVIDER_MODELS.get("copilot", []))
+    if normalized == "cursor":
+        # Live catalog: shell out via the Cursor provider profile so command
+        # overrides, wrapper args, and important-model ordering stay identical
+        # between the picker and plugin discovery path.
+        try:
+            from providers import get_provider_profile
+            from providers.cursor_utils import prioritize_cursor_models
+
+            profile = get_provider_profile("cursor")
+            if profile:
+                live = profile.fetch_models()
+                if live:
+                    return live
+            static = list(_PROVIDER_MODELS.get("cursor", []))
+            if static:
+                return prioritize_cursor_models(static)
+        except Exception:
+            pass
     if normalized == "nous":
         # Try live Nous Portal /models endpoint
         try:

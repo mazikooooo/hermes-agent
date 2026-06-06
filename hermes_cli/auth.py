@@ -46,6 +46,7 @@ import httpx
 from hermes_cli.config import get_hermes_home, get_config_path, read_raw_config
 from hermes_constants import OPENROUTER_BASE_URL, secure_parent_dir
 from agent.credential_persistence import sanitize_borrowed_credential_payload
+from providers.cursor_utils import resolve_cursor_command, resolve_cursor_command_path, resolve_cursor_extra_args
 from utils import atomic_replace, atomic_yaml_write, is_truthy_value
 
 logger = logging.getLogger(__name__)
@@ -6117,6 +6118,55 @@ def get_external_process_provider_status(provider_id: str) -> Dict[str, Any]:
     if not pconfig or pconfig.auth_type != "external_process":
         return {"configured": False}
 
+    if provider_id == "cursor":
+        command = resolve_cursor_command()
+        args = resolve_cursor_extra_args()
+        base_url = os.getenv(pconfig.base_url_env_var, "").strip() if pconfig.base_url_env_var else ""
+        if not base_url:
+            base_url = pconfig.inference_base_url
+        resolved_command = resolve_cursor_command_path(command)
+
+        # Probe cursor-agent for the logged-in identity. Best-effort; an
+        # error here just means the user needs to run `cursor-agent login`.
+        logged_in_email = ""
+        logged_in = False
+        if resolved_command:
+            try:
+                import subprocess as _sp
+
+                out = _sp.check_output(
+                    [resolved_command, *args, "status"],
+                    text=True,
+                    timeout=4,
+                ).strip()
+                for line in out.splitlines():
+                    line = line.strip()
+                    if line.startswith("✓ Logged in as "):
+                        logged_in_email = line.removeprefix("✓ Logged in as ").strip()
+                        logged_in = True
+                        break
+                # CLI exits 0 even when not logged in, so treat the lack of
+                # the magic line as "logged out".
+            except Exception:
+                pass
+
+        # CURSOR_API_KEY bypasses the login probe — if the user has set a
+        # raw token they are effectively authenticated.
+        if not logged_in and os.getenv("CURSOR_API_KEY", "").strip():
+            logged_in = True
+
+        return {
+            "configured": bool(resolved_command),
+            "provider": provider_id,
+            "name": pconfig.name,
+            "command": command,
+            "args": args,
+            "resolved_command": resolved_command,
+            "base_url": base_url,
+            "logged_in": logged_in,
+            "email": logged_in_email,
+        }
+
     command = (
         os.getenv("HERMES_COPILOT_ACP_COMMAND", "").strip()
         or os.getenv("COPILOT_CLI_PATH", "").strip()
@@ -6313,6 +6363,31 @@ def resolve_external_process_provider_credentials(provider_id: str) -> Dict[str,
     base_url = os.getenv(pconfig.base_url_env_var, "").strip() if pconfig.base_url_env_var else ""
     if not base_url:
         base_url = pconfig.inference_base_url
+
+    if provider_id == "cursor":
+        command = resolve_cursor_command()
+        args = resolve_cursor_extra_args()
+        resolved_command = resolve_cursor_command_path(command)
+        if not resolved_command:
+            raise AuthError(
+                f"Could not find the Cursor Agent CLI command '{command}'. "
+                "Install Cursor CLI (https://cursor.com/cli) or set "
+                "HERMES_CURSOR_COMMAND / CURSOR_AGENT_PATH.",
+                provider=provider_id,
+                code="missing_cursor_cli",
+            )
+        api_key = os.getenv("CURSOR_API_KEY", "").strip()
+        return {
+            "provider": provider_id,
+            # Empty api_key here means "let cursor-agent use the IDE login";
+            # the value flows through to CursorAgentClient which only adds
+            # --api-key when truthy.
+            "api_key": api_key or "cursor-agent-login",
+            "base_url": base_url.rstrip("/"),
+            "command": resolved_command,
+            "args": args,
+            "source": "process",
+        }
 
     command = (
         os.getenv("HERMES_COPILOT_ACP_COMMAND", "").strip()
