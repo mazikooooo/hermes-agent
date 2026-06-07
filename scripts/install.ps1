@@ -1124,6 +1124,10 @@ function Install-Repository {
                 $null = & git -c windows.appendAtomically=false status --short 2>&1
                 $statusOk = ($LASTEXITCODE -eq 0)
 
+                $global:LASTEXITCODE = 0
+                $originOut = & git -c windows.appendAtomically=false remote get-url origin 2>&1
+                $originOk = ($LASTEXITCODE -eq 0) -and (-not [string]::IsNullOrWhiteSpace(($originOut -join "`n")))
+
                 # An interrupted previous clone leaves a repo with NO initial
                 # commit. rev-parse/status still succeed there, but the update
                 # path's `git stash` (and later `git checkout`) abort with
@@ -1132,9 +1136,9 @@ function Install-Repository {
                 # are treated as broken and re-cloned fresh below.
                 $global:LASTEXITCODE = 0
                 $null = & git -c windows.appendAtomically=false rev-parse --verify HEAD 2>&1
-                $hasCommit = ($LASTEXITCODE -eq 0)
+                $headOk = ($LASTEXITCODE -eq 0)
 
-                if ($revParseOk -and $statusOk -and $hasCommit) {
+                if ($revParseOk -and $statusOk -and $originOk -and $headOk) {
                     $repoValid = $true
                 }
             } catch {}
@@ -1352,12 +1356,28 @@ function Install-Repository {
                     Move-Item $extractedDir.FullName $InstallDir -Force
                     Write-Success "Downloaded and extracted"
 
-                    # Initialize git repo so updates work later
+                    # Initialize git repo so updates work later. Use -b to avoid
+                    # Git for Windows' default-branch hint on stderr, then fetch
+                    # and check out the requested branch so the install has a
+                    # real HEAD and a usable origin for future updates.
+                    $prevEAP = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
                     Push-Location $InstallDir
-                    git -c windows.appendAtomically=false init 2>$null
-                    git -c windows.appendAtomically=false config windows.appendAtomically false 2>$null
-                    git remote add origin $RepoUrlHttps 2>$null
-                    Pop-Location
+                    try {
+                        git -c windows.appendAtomically=false init -b $Branch 2>$null
+                        if ($LASTEXITCODE -ne 0) { throw "git init failed (exit $LASTEXITCODE)" }
+                        git -c windows.appendAtomically=false config windows.appendAtomically false 2>$null
+                        git -c windows.appendAtomically=false config core.autocrlf false 2>$null
+                        git -c windows.appendAtomically=false remote add origin $RepoUrlHttps 2>$null
+                        if ($LASTEXITCODE -ne 0) { throw "git remote add origin failed (exit $LASTEXITCODE)" }
+                        git -c windows.appendAtomically=false fetch --depth 1 origin $Branch
+                        if ($LASTEXITCODE -ne 0) { throw "git fetch origin $Branch failed (exit $LASTEXITCODE)" }
+                        git -c windows.appendAtomically=false checkout -B $Branch FETCH_HEAD
+                        if ($LASTEXITCODE -ne 0) { throw "git checkout $Branch failed (exit $LASTEXITCODE)" }
+                    } finally {
+                        $ErrorActionPreference = $prevEAP
+                        Pop-Location
+                    }
                     Write-Success "Git repo initialized for future updates"
 
                     $cloneSuccess = $true
