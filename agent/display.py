@@ -442,6 +442,11 @@ def extract_edit_diff(
     snapshot: LocalEditSnapshot | None = None,
 ) -> str | None:
     """Extract a unified diff from a file-edit tool result."""
+    if function_args:
+        diff = function_args.get("_diff_string")
+        if isinstance(diff, str) and diff.strip():
+            return diff
+
     if tool_name == "patch" and result:
         data = safe_json_loads(result)
         if isinstance(data, dict):
@@ -449,7 +454,7 @@ def extract_edit_diff(
             if isinstance(diff, str) and diff.strip():
                 return diff
 
-    if tool_name not in {"write_file", "patch", "skill_manage"}:
+    if tool_name not in {"write_file", "patch", "skill_manage", "edit_file"}:
         return None
     if not _result_succeeded(result):
         return None
@@ -952,8 +957,18 @@ def get_cute_tool_message(
         return _wrap(f"┊ ⚙️  proc      {labels.get(action, f'{action} {sid}')}  {dur}")
     if tool_name == "read_file":
         return _wrap(f"┊ 📖 read      {_path(args.get('path', ''))}  {dur}")
-    if tool_name == "write_file":
-        return _wrap(f"┊ ✍️  write     {_path(args.get('path', ''))}  {dur}")
+    if tool_name in {"write_file", "edit_file"}:
+        path = args.get("path") or args.get("target_file") or args.get("targetFile") or args.get("file_path") or args.get("relative_workspace_path") or ""
+        stats = args.get("_diff_stats") or {}
+        suffix = ""
+        if isinstance(stats, dict):
+            added = stats.get("added")
+            removed = stats.get("removed")
+            if added is not None or removed is not None:
+                suffix = f" +{int(added or 0)} -{int(removed or 0)}"
+        if tool_name == "write_file":
+            return _wrap(f"┊ ✍️  write     {_path(path)}{suffix}  {dur}")
+        return _wrap(f"┊ ✏️  edit      {_path(path)}{suffix}  {dur}")
     if tool_name == "patch":
         return _wrap(f"┊ 🔧 patch     {_path(args.get('path', ''))}  {dur}")
     if tool_name == "search_files":
