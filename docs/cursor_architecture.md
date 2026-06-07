@@ -102,6 +102,8 @@ Cursor-routed models require Cursor's own CLI/auth path. They do **not** require
    - or Cursor API key: `export CURSOR_API_KEY=<cursor-api-key>`
 4. **A Cursor account/plan with access to the chosen model.** `cursor-agent --list-models` shows the catalog available to that account.
 
+For long-running Hermes gateways, cron jobs, or daemon-style use, prefer `CURSOR_API_KEY`. Browser `cursor-agent login` is convenient for local interactive sessions, but Cursor can expire that session and require reauthentication.
+
 The separate Cursor SDK (`cursor-sdk` / `@cursor/sdk`) is **not required** for Hermes' Cursor agent mode. Hermes uses the Cursor Agent CLI as a subprocess (`cursor-agent --print --output-format stream-json`); the SDK is only needed for a different in-process Python/TypeScript integration path.
 
 **Hermes setup:**
@@ -163,7 +165,7 @@ Aliases resolving to `cursor`: `cursor-agent`, `cursor-cli`, `cursor-sub`, `curs
 
 1. **Prompt assembly.** `_format_messages_as_prompt()` flattens the OpenAI message list (system/user/assistant/tool) into a single stdin prompt. Tool schemas are inlined as JSON; the model is instructed to emit Hermes tool calls as `<tool_call>{...}</tool_call>` blocks (grammar shared with `copilot_acp_client`).
 2. **Workspace.** Session-scoped: one temp dir per `CursorAgentClient` instance, reused for every call. Created lazily on first call as `hermes-cursor-*`, tracked in `_ephemeral_dirs` for cleanup at `close()`. Override with `HERMES_CURSOR_WORKSPACE` or the `workspace` ctor arg. A fresh dir per call previously cost roughly 4 to 5 seconds of "first-time workspace bootstrap" tax on every turn; fixed by reusing the dir across the session.
-3. **Argv.** `cursor-agent -p --output-format stream-json --model <m> --workspace <ws> --force --trust` plus optional `--mode`, `--api-key`, and `HERMES_CURSOR_ARGS`.
+3. **Argv + auth preflight.** In CLI-login mode, Hermes first runs `cursor-agent status`. If the login has expired, it fails before spawning the agent with a clear message to run `cursor-agent login` again or set `CURSOR_API_KEY`. API-key mode skips this preflight and passes `--api-key` directly. The request then runs `cursor-agent -p --output-format stream-json --model <m> --workspace <ws> --force --trust` plus optional `--mode`, `--api-key`, and `HERMES_CURSOR_ARGS`.
 4. **Mode mapping:**
 
    | Hermes `HERMES_CURSOR_MODE` | CLI behaviour |

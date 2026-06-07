@@ -355,6 +355,16 @@ def _build_subprocess_env(api_key: str | None) -> dict[str, str]:
     return env
 
 
+def _cursor_cli_auth_error(command: str, detail: str = "") -> RuntimeError:
+    clean_detail = redact_sensitive_text(detail.strip(), force=True) if detail else ""
+    suffix = f" Details: {clean_detail}" if clean_detail else ""
+    return RuntimeError(
+        f"Cursor CLI is not authenticated for '{command}'. "
+        "Run `cursor-agent login` again, or set `CURSOR_API_KEY` for "
+        f"long-running Hermes/gateway use.{suffix}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Stream-json parser
 # ---------------------------------------------------------------------------
@@ -1375,6 +1385,41 @@ class CursorAgentClient:
         argv.extend(self._extra_args)
         return argv
 
+    def _preflight_cli_auth(self) -> None:
+        """Fail early when CLI-login mode has expired.
+
+        API-key mode is long-lived and bypasses ``cursor-agent status``. CLI
+        login mode is convenient for interactive use but can expire, and an
+        expired session otherwise surfaces later as a noisy BrokenPipe/stdin
+        failure after spawning ``cursor-agent -p``.
+        """
+        if self.api_key:
+            return
+        try:
+            out = subprocess.check_output(
+                [self._command, "status"],
+                text=True,
+                timeout=10,
+                env=_build_subprocess_env(None),
+                stderr=subprocess.STDOUT,
+            )
+        except FileNotFoundError:
+            # Preserve the existing missing-CLI error from the actual Popen
+            # path so users get the install guidance already tested there.
+            return
+        except subprocess.CalledProcessError as exc:
+            detail = ""
+            if isinstance(exc.output, str):
+                detail = exc.output
+            stderr = getattr(exc, "stderr", None)
+            if isinstance(stderr, str) and stderr.strip():
+                detail = f"{detail}\n{stderr}" if detail else stderr
+            raise _cursor_cli_auth_error(self._command, detail) from exc
+        except Exception as exc:
+            raise _cursor_cli_auth_error(self._command, str(exc)) from exc
+        if "Logged in as" not in out and "logged in" not in out.lower():
+            raise _cursor_cli_auth_error(self._command, out)
+
     def _allocate_workspace(self) -> tuple[str, bool]:
         """Return ``(workspace, ephemeral)``.
 
@@ -1410,6 +1455,7 @@ class CursorAgentClient:
         model: str,
         timeout_seconds: float,
     ) -> _StreamJsonAccumulator:
+        self._preflight_cli_auth()
         workspace, _ephemeral = self._allocate_workspace()
         argv = self._build_argv(model=model, workspace=workspace)
 
