@@ -3623,6 +3623,20 @@ def resolve_provider_client(
         return (_to_async_client(client, final_model, is_vision=is_vision) if async_mode
                 else (client, final_model))
 
+    # ── Cursor Agent CLI (external process) ─────────────────────────
+    if provider == "cursor":
+        try:
+            from agent.cursor_agent_client import CursorAgentClient, CURSOR_MARKER_BASE_URL
+        except Exception as exc:
+            logger.warning("resolve_provider_client: cursor requested but CursorAgentClient unavailable: %s", exc)
+            return None, None
+        final_model = _normalize_resolved_model(model or "auto", provider)
+        client = CursorAgentClient(
+            api_key=explicit_api_key,
+            base_url=explicit_base_url or CURSOR_MARKER_BASE_URL,
+        )
+        return (client, final_model)
+
     # ── OpenAI Codex (OAuth → Responses API) ─────────────────────────
     if provider == "openai-codex":
         if not model:

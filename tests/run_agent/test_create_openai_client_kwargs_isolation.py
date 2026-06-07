@@ -13,6 +13,7 @@ function must treat its input dict as read-only.
 from unittest.mock import MagicMock, patch
 
 from run_agent import AIAgent
+from agent import auxiliary_client
 from agent.cursor_agent_client import CursorAgentClient
 
 
@@ -59,4 +60,35 @@ def test_create_openai_client_routes_cursor_provider_to_cursor_agent_client(mock
         shared=False,
     )
     assert isinstance(client, CursorAgentClient)
+    mock_openai.assert_not_called()
+
+
+@patch("agent.auxiliary_client.OpenAI")
+def test_auxiliary_resolve_provider_client_routes_cursor_to_cursor_agent_client(mock_openai):
+    client, model = auxiliary_client.resolve_provider_client(
+        "cursor",
+        "composer-2.5",
+        explicit_base_url="cursor://agent",
+        explicit_api_key="cursor-agent-login",
+    )
+
+    assert isinstance(client, CursorAgentClient)
+    assert model == "composer-2.5"
+    mock_openai.assert_not_called()
+
+
+@patch("agent.auxiliary_client.OpenAI")
+def test_auxiliary_auto_uses_cursor_main_runtime_for_title_generation(mock_openai):
+    client, model = auxiliary_client._resolve_auto(
+        main_runtime={
+            "provider": "cursor",
+            "model": "composer-2.5",
+            "base_url": "cursor://agent",
+            "api_key": "cursor-agent-login",
+            "api_mode": "chat_completions",
+        }
+    )
+
+    assert isinstance(client, CursorAgentClient)
+    assert model == "composer-2.5"
     mock_openai.assert_not_called()
