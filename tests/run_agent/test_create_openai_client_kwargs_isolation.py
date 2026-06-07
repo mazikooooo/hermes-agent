@@ -13,6 +13,7 @@ function must treat its input dict as read-only.
 from unittest.mock import MagicMock, patch
 
 from run_agent import AIAgent
+from agent.cursor_agent_client import CursorAgentClient
 
 
 @patch("run_agent.OpenAI")
@@ -35,3 +36,27 @@ def test_create_openai_client_does_not_mutate_input_kwargs(mock_openai):
     assert kwargs == snapshot, (
         f"_create_openai_client mutated input kwargs; expected {snapshot}, got {kwargs}"
     )
+
+
+@patch("run_agent.OpenAI")
+def test_create_openai_client_routes_cursor_provider_to_cursor_agent_client(mock_openai):
+    agent = AIAgent(
+        provider="cursor",
+        api_key="cursor-agent-login",
+        base_url="cursor://agent",
+        model="composer-2.5",
+        quiet_mode=True,
+        skip_context_files=True,
+        skip_memory=True,
+    )
+
+    assert isinstance(agent.client, CursorAgentClient)
+    mock_openai.assert_not_called()
+
+    client = agent._create_openai_client(
+        {"api_key": "cursor-agent-login", "base_url": "cursor://agent"},
+        reason="test",
+        shared=False,
+    )
+    assert isinstance(client, CursorAgentClient)
+    mock_openai.assert_not_called()
