@@ -176,6 +176,42 @@ def _validate_goal_mode_auth(
     return None, resolved_api_key
 
 
+def _auth_source(api_key: str | None) -> str:
+    return "argument" if api_key else "CURSOR_API_KEY"
+
+
+def _cursor_sdk_trace(
+    *,
+    runtime: str,
+    model: str,
+    mode: str,
+    auth_source: str,
+    status: str | None = None,
+    agent_id: str | None = None,
+    run_id: str | None = None,
+    error_code: str | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    trace: dict[str, Any] = {
+        "provider": "cursor",
+        "route": "cursor-sdk",
+        "runtime": runtime,
+        "model": model,
+        "mode": mode,
+        "auth_source": auth_source,
+    }
+    if status is not None:
+        trace["status"] = status
+    if agent_id is not None:
+        trace["agent_id"] = agent_id
+    if run_id is not None:
+        trace["run_id"] = run_id
+    if error_code is not None:
+        trace["error_code"] = error_code
+    trace.update({k: v for k, v in extra.items() if v is not None})
+    return trace
+
+
 def _run_agent_and_wait(
     *,
     sdk: Any,
@@ -218,6 +254,7 @@ def run_cursor_sdk_local_task(
     if error:
         return error
     assert resolved_api_key is not None
+    auth_source = _auth_source(api_key)
 
     path = Path(workdir).expanduser().resolve()
     if not path.exists() or not path.is_dir():
@@ -269,16 +306,32 @@ def run_cursor_sdk_local_task(
             "git_status_before": before_status,
             "git_status_after": after_status,
             "modified_files": _modified_files(after_status),
+            "trace": _cursor_sdk_trace(
+                runtime="local",
+                model=model,
+                mode=mode,
+                auth_source=auth_source,
+                status="error",
+                error_code="cursor_sdk_run_failed",
+                workdir=str(path),
+                git_head_before=before_head.strip(),
+                git_status_before=before_status,
+                git_status_after=after_status,
+                modified_files=_modified_files(after_status),
+            ),
         }
 
     after_status = runner(["status", "--short"], path)
     diff_stat = runner(["diff", "--stat"], path)
     result_status = _result_attr(result, "status", "finished")
     result_model = _normalize_model(_result_attr(result, "model"))
+    agent_id = getattr(agent, "agent_id", getattr(run, "agent_id", None))
+    run_id = _result_attr(result, "id", getattr(run, "id", None))
+    modified_files = _modified_files(after_status)
     return {
         "status": result_status,
-        "agent_id": getattr(agent, "agent_id", getattr(run, "agent_id", None)),
-        "run_id": _result_attr(result, "id", getattr(run, "id", None)),
+        "agent_id": agent_id,
+        "run_id": run_id,
         "result": _result_attr(result, "result", ""),
         "duration_ms": _result_attr(result, "duration_ms", _result_attr(result, "durationMs")),
         "model": result_model,
@@ -288,7 +341,22 @@ def run_cursor_sdk_local_task(
         "git_status_before": before_status,
         "git_status_after": after_status,
         "git_diff_stat": diff_stat,
-        "modified_files": _modified_files(after_status),
+        "modified_files": modified_files,
+        "trace": _cursor_sdk_trace(
+            runtime="local",
+            model=model,
+            mode=mode,
+            auth_source=auth_source,
+            status=result_status,
+            agent_id=agent_id,
+            run_id=run_id,
+            workdir=str(path),
+            git_head_before=before_head.strip(),
+            git_status_before=before_status,
+            git_status_after=after_status,
+            git_diff_stat=diff_stat,
+            modified_files=modified_files,
+        ),
     }
 
 
@@ -314,6 +382,7 @@ def run_cursor_sdk_cloud_task(
     if error:
         return error
     assert resolved_api_key is not None
+    auth_source = _auth_source(api_key)
 
     if not repo_url or not repo_url.strip():
         return {"status": "error", "error_code": "missing_repo_url", "modified_files": []}
@@ -350,13 +419,28 @@ def run_cursor_sdk_cloud_task(
             "repo_url": repo_url,
             "starting_ref": starting_ref,
             "modified_files": [],
+            "trace": _cursor_sdk_trace(
+                runtime="cloud",
+                model=model,
+                mode=mode,
+                auth_source=auth_source,
+                status="error",
+                error_code="cursor_sdk_cloud_run_failed",
+                repo_url=repo_url,
+                starting_ref=starting_ref,
+                auto_create_pr=auto_create_pr,
+                skip_reviewer_request=skip_reviewer_request,
+            ),
         }
 
     git_info = _result_attr(result, "git")
+    result_status = _result_attr(result, "status", "finished")
+    agent_id = getattr(agent, "agent_id", getattr(run, "agent_id", None))
+    run_id = _result_attr(result, "id", getattr(run, "id", None))
     return {
-        "status": _result_attr(result, "status", "finished"),
-        "agent_id": getattr(agent, "agent_id", getattr(run, "agent_id", None)),
-        "run_id": _result_attr(result, "id", getattr(run, "id", None)),
+        "status": result_status,
+        "agent_id": agent_id,
+        "run_id": run_id,
         "result": _result_attr(result, "result", ""),
         "duration_ms": _result_attr(result, "duration_ms", _result_attr(result, "durationMs")),
         "model": _normalize_model(_result_attr(result, "model")),
@@ -366,4 +450,18 @@ def run_cursor_sdk_cloud_task(
         "auto_create_pr": auto_create_pr,
         "skip_reviewer_request": skip_reviewer_request,
         "modified_files": [],
+        "trace": _cursor_sdk_trace(
+            runtime="cloud",
+            model=model,
+            mode=mode,
+            auth_source=auth_source,
+            status=result_status,
+            agent_id=agent_id,
+            run_id=run_id,
+            repo_url=repo_url,
+            starting_ref=starting_ref,
+            auto_create_pr=auto_create_pr,
+            skip_reviewer_request=skip_reviewer_request,
+            git=str(git_info) if git_info is not None else None,
+        ),
     }

@@ -87,6 +87,32 @@ Legend / lifecycle:
 
 ---
 
+## Observability / Trace Metadata
+
+Cursor routing exposes a redacted `trace` envelope so operators can tell which path handled a run and replay the relevant configuration without leaking secrets.
+
+**Provider route (`cursor-agent`):** `resolve_runtime_provider(requested="cursor")` includes `trace` with:
+
+- `provider: "cursor"`
+- `route: "cursor-agent"`
+- `auth_source`: `CURSOR_API_KEY` or `cursor-agent-login`
+- `config_source`: `HERMES_CURSOR_COMMAND`, `CURSOR_AGENT_PATH`, or `PATH`
+- resolved `command`, `args`, `base_url`, and `source`
+
+**SDK delegation route (`cursor-sdk`):** `cursor_delegate_task` returns `trace` with:
+
+- `provider: "cursor"`
+- `route: "cursor-sdk"`
+- `runtime`: `local` or `cloud`
+- `model`, `mode`, and redacted `auth_source`
+- `agent_id`, `run_id`, status, and error code when available
+- local replay fields: `workdir`, `git_head_before`, `git_status_before`, `git_status_after`, `git_diff_stat`, `modified_files`
+- cloud replay fields: `repo_url`, `starting_ref`, `auto_create_pr`, `skip_reviewer_request`, and cloud git result when available
+
+Failure paths keep the same envelope and redact API-key material from messages and trace output.
+
+---
+
 ## User Setup / Requirements
 
 Cursor-routed models require Cursor's own CLI/auth path. They do **not** require separate OpenAI, Anthropic, Gemini, or OpenRouter API keys for models served by Cursor.

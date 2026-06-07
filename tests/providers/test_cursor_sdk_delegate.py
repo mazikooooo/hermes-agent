@@ -239,6 +239,19 @@ def test_local_sdk_delegate_runs_agent_and_returns_git_state(tmp_path, monkeypat
     assert result["git_status_before"] == " M file.py\n"
     assert result["git_status_after"] == " M file.py\n"
     assert result["git_diff_stat"] == " file.py | 2 ++\n"
+    trace = result["trace"]
+    assert trace["provider"] == "cursor"
+    assert trace["route"] == "cursor-sdk"
+    assert trace["runtime"] == "local"
+    assert trace["auth_source"] == "CURSOR_API_KEY"
+    assert trace["model"] == "composer-2.5"
+    assert trace["mode"] == "agent"
+    assert trace["agent_id"] == "agent-123"
+    assert trace["run_id"] == "run-123"
+    assert trace["workdir"] == str(repo.resolve())
+    assert trace["git_head_before"] == "abc123"
+    assert trace["modified_files"] == ["file.py"]
+    assert "crsr_test" not in str(trace)
     assert fake_sdk.Agent.created[0]["api_key"] == "crsr_test"
     assert fake_sdk.Agent.created[0]["model"] == "composer-2.5"
     assert fake_sdk.Agent.created[0]["local"].cwd == str(repo.resolve())
@@ -271,6 +284,19 @@ def test_cloud_sdk_delegate_runs_agent_with_cloud_options(monkeypatch):
     assert result["repo_url"] == "https://github.com/example/repo"
     assert result["starting_ref"] == "cursor-smoke"
     assert result["auto_create_pr"] is False
+    trace = result["trace"]
+    assert trace["provider"] == "cursor"
+    assert trace["route"] == "cursor-sdk"
+    assert trace["runtime"] == "cloud"
+    assert trace["auth_source"] == "CURSOR_API_KEY"
+    assert trace["model"] == "composer-2.5"
+    assert trace["mode"] == "agent"
+    assert trace["agent_id"] == "agent-123"
+    assert trace["run_id"] == "run-123"
+    assert trace["repo_url"] == "https://github.com/example/repo"
+    assert trace["starting_ref"] == "cursor-smoke"
+    assert trace["auto_create_pr"] is False
+    assert "crsr_test" not in str(trace)
     assert fake_sdk.Agent.created[0]["api_key"] == "crsr_test"
     assert fake_sdk.Agent.created[0]["model"] == "composer-2.5"
     cloud = fake_sdk.Agent.created[0]["cloud"]
@@ -299,6 +325,13 @@ def test_cloud_sdk_delegate_redacts_api_key_on_failure(monkeypatch):
     assert result["error_code"] == "cursor_sdk_cloud_run_failed"
     assert api_key not in result["message"]
     assert "[REDACTED]" in result["message"]
+    trace = result["trace"]
+    assert trace["route"] == "cursor-sdk"
+    assert trace["runtime"] == "cloud"
+    assert trace["status"] == "error"
+    assert trace["error_code"] == "cursor_sdk_cloud_run_failed"
+    assert trace["auth_source"] == "CURSOR_API_KEY"
+    assert api_key not in str(trace)
 
 
 def test_cloud_sdk_delegate_passes_through_auto_create_pr(monkeypatch):

@@ -551,6 +551,25 @@ class CursorRuntimeProviderTests(unittest.TestCase):
             rt = resolve_runtime_provider(requested="cursor")
         self.assertEqual(rt["api_key"], "crsr_real_runtime_test")
 
+    def test_runtime_provider_exposes_replayable_cursor_trace(self) -> None:
+        from hermes_cli.runtime_provider import resolve_runtime_provider
+
+        os.environ["CURSOR_API_KEY"] = "crsr_real_runtime_test"
+        os.environ["HERMES_CURSOR_COMMAND"] = "./bin/cursor-wrapper"
+        os.environ["HERMES_CURSOR_ARGS"] = "--profile mazi"
+        with patch("shutil.which", return_value=None):
+            rt = resolve_runtime_provider(requested="cursor")
+
+        trace = rt["trace"]
+        self.assertEqual(trace["provider"], "cursor")
+        self.assertEqual(trace["route"], "cursor-agent")
+        self.assertEqual(trace["auth_source"], "CURSOR_API_KEY")
+        self.assertEqual(trace["config_source"], "HERMES_CURSOR_COMMAND")
+        self.assertEqual(trace["command"], "./bin/cursor-wrapper")
+        self.assertEqual(trace["args"], ["--profile", "mazi"])
+        self.assertEqual(trace["base_url"], "cursor://agent")
+        self.assertNotIn("crsr_real_runtime_test", str(trace))
+
 
 class CursorCredsResolverTests(unittest.TestCase):
     def setUp(self) -> None:
