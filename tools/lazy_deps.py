@@ -173,6 +173,8 @@ LAZY_DEPS: dict[str, tuple[str, ...]] = {
     # ─── Tools ─────────────────────────────────────────────────────────────
     # ACP adapter (VS Code / Zed / JetBrains integration)
     "tool.acp": ("agent-client-protocol==0.9.0",),
+    # Cursor SDK delegation backend — optional because it requires Cursor API-key auth.
+    "tool.cursor_sdk": ("cursor-sdk==0.1.7",),
     # Dashboard (`hermes dashboard`)
     "tool.dashboard": (
         "fastapi==0.133.1",
